@@ -64,47 +64,51 @@ static id swizzledSnapshotParameters(id self, SEL _cmd) {
 #pragma clang diagnostic ignored "-Wcast-function-type-strict"
 
 + (void)load {
-    // snapshotKeyHonorModalViews to false to make modals and dialogs visible that are invisible otherwise
+    // A presented controller is an accessibility modal. Honoring it drops a sheet added
+    // with window.addSubview. Disable unless the runner is launched with the env var "true".
     NSString *snapshotKeyHonorModalViewsKey = [[NSProcessInfo processInfo] environment][@"snapshotKeyHonorModalViews"];
-    NSLog(@"snapshotKeyHonorModalViews configured to value: %@", snapshotKeyHonorModalViewsKey);
-    if ([snapshotKeyHonorModalViewsKey isEqualToString:@"false"]) {
-        NSLog(@"Disabling snapshotKeyHonorModalViews to make elements behind modals visible");
-        FBSetCustomParameterForElementSnapshot(@"snapshotKeyHonorModalViews", @0);
+    NSLog(@"snapshotKeyHonorModalViews configured to value: %@", snapshotKeyHonorModalViewsKey ?: @"(unset)");
+    if ([snapshotKeyHonorModalViewsKey isEqualToString:@"true"]) {
+        NSLog(@"Leaving snapshotKeyHonorModalViews enabled");
+        return;
+    }
+    NSLog(@"Disabling snapshotKeyHonorModalViews so a window-level sheet stays in the hierarchy");
+    FBSetCustomParameterForElementSnapshot(@"snapshotKeyHonorModalViews", @0);
+    [self installSnapshotParameterSwizzles];
+}
 
-        // Swizzle defaultParameters on XCAXClient_iOS
-        Method original_defaultParametersMethod =
-            class_getInstanceMethod(self.class, @selector(defaultParameters));
-        if (original_defaultParametersMethod == NULL) {
-            NSLog(@"[ERROR] Swizzling failed: Could not find method 'defaultParameters' on XCAXClient_iOS. "
-                  "Apple may have changed the private API in this OS version.");
++ (void)installSnapshotParameterSwizzles {
+    Method original_defaultParametersMethod =
+        class_getInstanceMethod(self.class, @selector(defaultParameters));
+    if (original_defaultParametersMethod == NULL) {
+        NSLog(@"[ERROR] Swizzling failed: Could not find method 'defaultParameters' on XCAXClient_iOS. "
+              "Apple may have changed the private API in this OS version.");
+    } else {
+        IMP swizzledDefaultParametersImp = (IMP)swizzledDefaultParameters;
+        original_defaultParameters = (id(*)(id, SEL))method_setImplementation(original_defaultParametersMethod, swizzledDefaultParametersImp);
+        if (original_defaultParameters == NULL) {
+            NSLog(@"[ERROR] Swizzling failed: method_setImplementation returned NULL for 'defaultParameters'.");
         } else {
-            IMP swizzledDefaultParametersImp = (IMP)swizzledDefaultParameters;
-            original_defaultParameters = (id(*)(id, SEL))method_setImplementation(original_defaultParametersMethod, swizzledDefaultParametersImp);
-            if (original_defaultParameters == NULL) {
-                NSLog(@"[ERROR] Swizzling failed: method_setImplementation returned NULL for 'defaultParameters'.");
-            } else {
-                NSLog(@"Successfully swizzled 'defaultParameters' on XCAXClient_iOS");
-            }
+            NSLog(@"Successfully swizzled 'defaultParameters' on XCAXClient_iOS");
         }
+    }
 
-        // Swizzle snapshotParameters on XCTElementQuery
-        Class elementQueryClass = NSClassFromString(@"XCTElementQuery");
-        if (elementQueryClass == nil) {
-            NSLog(@"[ERROR] Swizzling failed: Could not find class 'XCTElementQuery'. "
+    Class elementQueryClass = NSClassFromString(@"XCTElementQuery");
+    if (elementQueryClass == nil) {
+        NSLog(@"[ERROR] Swizzling failed: Could not find class 'XCTElementQuery'. "
+              "Apple may have changed the private API in this OS version.");
+    } else {
+        Method original_snapshotParametersMethod = class_getInstanceMethod(elementQueryClass, NSSelectorFromString(@"snapshotParameters"));
+        if (original_snapshotParametersMethod == NULL) {
+            NSLog(@"[ERROR] Swizzling failed: Could not find method 'snapshotParameters' on XCTElementQuery. "
                   "Apple may have changed the private API in this OS version.");
         } else {
-            Method original_snapshotParametersMethod = class_getInstanceMethod(elementQueryClass, NSSelectorFromString(@"snapshotParameters"));
-            if (original_snapshotParametersMethod == NULL) {
-                NSLog(@"[ERROR] Swizzling failed: Could not find method 'snapshotParameters' on XCTElementQuery. "
-                      "Apple may have changed the private API in this OS version.");
+            IMP swizzledSnapshotParametersImp = (IMP)swizzledSnapshotParameters;
+            original_snapshotParameters = (id(*)(id, SEL))method_setImplementation(original_snapshotParametersMethod, swizzledSnapshotParametersImp);
+            if (original_snapshotParameters == NULL) {
+                NSLog(@"[ERROR] Swizzling failed: method_setImplementation returned NULL for 'snapshotParameters'.");
             } else {
-                IMP swizzledSnapshotParametersImp = (IMP)swizzledSnapshotParameters;
-                original_snapshotParameters = (id(*)(id, SEL))method_setImplementation(original_snapshotParametersMethod, swizzledSnapshotParametersImp);
-                if (original_snapshotParameters == NULL) {
-                    NSLog(@"[ERROR] Swizzling failed: method_setImplementation returned NULL for 'snapshotParameters'.");
-                } else {
-                    NSLog(@"Successfully swizzled 'snapshotParameters' on XCTElementQuery");
-                }
+                NSLog(@"Successfully swizzled 'snapshotParameters' on XCTElementQuery");
             }
         }
     }
